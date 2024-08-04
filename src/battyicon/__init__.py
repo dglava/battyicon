@@ -1,0 +1,271 @@
+#!/usr/bin/env python
+
+# battytray
+# Copyright (C) 2024 Dino Duratović <dinomol at mail dot com>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+import dbus
+from PyQt6 import QtWidgets
+from PyQt6 import QtGui
+from PyQt6 import QtCore
+import argparse
+import signal
+import sys
+
+BUS = dbus.SystemBus()
+
+class Battery:
+    """Gets, updates and holds the battery data.
+
+    Constructed with a battery object path (gotten from UPower), it
+    gets the required properties and exposes them as instance attributes.
+
+    Attributes:
+    self.time_to_empty
+    self.time_to_full
+    self.percentage
+    self.state
+    """
+    def __init__(self, battery_path):
+        self.battery_path = battery_path
+        self.update_props()
+
+    def update_props(self):
+        state_map = {
+            0: "unknown",
+            1: "charging",
+            2: "discharging",
+            3: "empty",
+            4: "fully-charged",
+            5: "pending-charge",
+            6: "pending-discharge"
+            }
+
+        props_proxy = BUS.get_object("org.freedesktop.UPower", self.battery_path)
+        props_interface = dbus.Interface(props_proxy, dbus_interface="org.freedesktop.DBus.Properties")
+
+        self.time_to_empty = props_interface.Get("org.freedesktop.UPower.Device", "TimeToEmpty")
+        self.time_to_full = props_interface.Get("org.freedesktop.UPower.Device", "TimeToFull")
+        self.percentage = int(props_interface.Get("org.freedesktop.UPower.Device", "Percentage"))
+        self.state = state_map[props_interface.Get("org.freedesktop.UPower.Device", "State")]
+
+class Battery_Tray(Battery):
+    """The GUI part which sits in the system tray.
+
+    It inherits the Battery() class, which enables it access to the
+    battery data. It then creates a Qt system tray widget, modifies
+    it according to the battery data and displays a tooltip with additional
+    info.
+    It takes an UPower exposed Dbus name for the battery, an icon
+    type and update interval as arguments, all of which are passed
+    through via command line arguments.
+
+    """
+    application_name = "Battyicon"
+
+    def __init__(self, battery_path, icon_type, update_interval):
+        super().__init__(battery_path)
+
+        signal.signal(signal.SIGINT, self.signal_handler)
+
+        self.icon_type = icon_type
+        # in milliseconds
+        self.update_interval = update_interval * 1000
+
+        self.application = QtWidgets.QApplication([])
+        icon_name = self.get_icon_name()
+        self.create_tray_icon(icon_name)
+        self.set_tooltip()
+        self.start_icon_update()
+        self.application.exec()
+
+    def create_tray_icon(self, icon_name):
+        icon = QtGui.QIcon.fromTheme(icon_name)
+        self.tray_icon = QtWidgets.QSystemTrayIcon(icon)
+        self.tray_icon.show()
+
+    def set_tooltip(self):
+        time_to_full_pretty = seconds_to_pretty_string(self.time_to_full)
+        time_to_empty_pretty = seconds_to_pretty_string(self.time_to_empty)
+        if self.state == "charging" and self.time_to_full:
+            message = "Battery charging. {}% charged.\n{} until charged".format(
+                self.percentage, time_to_full_pretty
+                )
+        elif self.state == "charging" and not self.time_to_full:
+            message = "Battery charging. {}% charged.\nCalculating the time until charged...".format(
+                self.percentage
+                )
+        elif self.state == "discharging" and self.time_to_empty:
+            message = "Battery discharding. {}% left.\n{}".format(
+                self.percentage, time_to_empty_pretty
+                )
+        elif self.state == "discharging" and not self.time_to_empty:
+            message = "Battery discharding. {}% left.\nCalculating the remaining time...".format(
+                self.percentage
+                )
+        elif self.state == "fully-charged":
+            message = "Battery fully charged"
+        elif self.state == "pending-charge":
+            message = "Power-supply plugged in, not charging.\n{}% charged".format(
+                self.percentage
+                )
+        self.tray_icon.setToolTip(message)
+
+    def update_icon(self):
+        self.update_props()
+        icon_name = self.get_icon_name()
+        icon = QtGui.QIcon.fromTheme(icon_name)
+        self.tray_icon.setIcon(icon)
+        self.set_tooltip()
+
+    def start_icon_update(self):
+        self.timer = QtCore.QTimer()
+        self.timer.timeout.connect(self.update_icon)
+        self.timer.start(self.update_interval)
+
+    def get_icon_name(self):
+        standard_icons = {
+            "normal": {
+                (0, 5): "gpm-battery-000",
+                (6, 20): "gpm-battery-020",
+                (21, 40): "gpm-battery-040",
+                (41, 60): "gpm-battery-060",
+                (61, 80): "gpm-battery-080",
+                (81, 100): "gpm-battery-100"
+                },
+            "charging": {
+                (0, 5): "gpm-battery-000-charging",
+                (6, 20): "gpm-battery-020-charging",
+                (21, 40): "gpm-battery-040-charging",
+                (41, 60): "gpm-battery-060-charging",
+                (61, 80): "gpm-battery-080-charging",
+                (81, 100): "gpm-battery-100-charging"
+                }
+            }
+        symbolic_icons = {
+            "normal": {
+                (0, 5): "battery-level-0-symbolic",
+                (6, 20): "battery-level-20-symbolic",
+                (21, 40): "battery-level-40-symbolic",
+                (41, 60): "battery-level-60-symbolic",
+                (61, 80): "battery-level-80-symbolic",
+                (81, 100): "battery-level-100-symbolic"
+                },
+            "charging": {
+                (0, 5): "battery-level-0-charging-symbolic",
+                (6, 20): "battery-level-20-charging-symbolic",
+                (21, 40): "battery-level-40-charging-symbolic",
+                (41, 60): "battery-level-60-charging-symbolic",
+                (61, 80): "battery-level-80-charging-symbolic",
+                (81, 100): "battery-level-100-charging-symbolic"
+                }
+            }
+        if self.icon_type == "standard" and self.state != "charging":
+            icon_set = standard_icons["normal"]
+        elif self.icon_type == "standard" and self.state == "charging":
+            icon_set = standard_icons["charging"]
+        elif self.icon_type == "symbolic" and self.state != "charging":
+            icon_set = symbolic_icons["normal"]
+        elif self.icon_type == "symbolic" and self.state == "charging":
+            icon_set = symbolic_icons["charging"]
+
+        for (start, end), icon_name in icon_set.items():
+            if start <= self.percentage <= end:
+                icon = icon_name
+        return icon
+
+    def signal_handler(self, signum, frame):
+        self.application.quit()
+        print()
+
+#class Notification:
+#    def __init__(self):
+#        session_bus = dbus.SessionBus()
+#        notify_obj = session_bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
+#        self.notify_iface = dbus.Interface(notify_obj, "org.freedesktop.Notifications")
+#
+#        self.id = 0
+#        self.low_notified = False
+#        self.full_notified = False
+#        self.timeout = 5000
+#
+#    def show_notification(self, icon, summary):
+#        self.id = self.notify_iface.Notify(
+#            "battytray",
+#            self.id,
+#            icon,
+#            summary,
+#            "",
+#            [],
+#            {},
+#            self.timeout
+#            )
+
+def seconds_to_pretty_string(seconds):
+    if seconds == 0:
+        return None
+    hours = seconds // 3600
+    minutes = (seconds % 3600) // 60
+    return "{:0>2}:{:0>2}".format(hours, minutes)
+
+def get_batteries():
+    batteries = {}
+    upower_proxy = BUS.get_object("org.freedesktop.UPower", "/org/freedesktop/UPower")
+    devices = upower_proxy.EnumerateDevices(dbus_interface="org.freedesktop.UPower")
+    for device in devices:
+        device_proxy = BUS.get_object("org.freedesktop.UPower", device)
+        device_interface = dbus.Interface(device_proxy, "org.freedesktop.DBus.Properties")
+        device_props = device_interface.GetAll("org.freedesktop.UPower.Device")
+        if device_props["Type"] == 2 and device_props["PowerSupply"]:
+            batteries[device_props["NativePath"]] = device
+    return batteries
+
+def get_options(batteries):
+    description_string = "Displays a battery tray icon"
+    parser = argparse.ArgumentParser(description=description_string)
+    parser.add_argument(
+        "-i",
+        "--icons",
+        choices=["standard", "symbolic"],
+        default="standard",
+        help="Icon type to use"
+        )
+    parser.add_argument(
+        "-u",
+        "--update",
+        default=2,
+        help="Update interval for the tray icon. Default: 2s"
+        )
+    parser.add_argument(
+        "-b",
+        "--battery",
+        choices=batteries.keys(),
+        default=list(batteries.values())[0],
+        help="The battery to monitor"
+        )
+    args = parser.parse_args()
+    return args
+
+def run():
+    batteries = get_batteries()
+    if batteries:
+        options = get_options(batteries)
+        Battery_Tray(options.battery, options.icons, options.update)
+    else:
+        print("No batteries found. Exiting.")
+        sys.exit(1)
+
+if __name__ == "__main__":
+    run()
