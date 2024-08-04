@@ -56,8 +56,8 @@ class Battery:
         props_proxy = BUS.get_object("org.freedesktop.UPower", self.battery_path)
         props_interface = dbus.Interface(props_proxy, dbus_interface="org.freedesktop.DBus.Properties")
 
-        self.time_to_empty = props_interface.Get("org.freedesktop.UPower.Device", "TimeToEmpty")
-        self.time_to_full = props_interface.Get("org.freedesktop.UPower.Device", "TimeToFull")
+        self.time_to_empty = int(props_interface.Get("org.freedesktop.UPower.Device", "TimeToEmpty"))
+        self.time_to_full = int(props_interface.Get("org.freedesktop.UPower.Device", "TimeToFull"))
         self.percentage = int(props_interface.Get("org.freedesktop.UPower.Device", "Percentage"))
         self.state = state_map[props_interface.Get("org.freedesktop.UPower.Device", "State")]
 
@@ -233,6 +233,12 @@ def get_batteries():
     return batteries
 
 def get_options(batteries):
+    batteries_pretty = []
+    batteries_dbus_object_paths = []
+    for battery_name, battery_dbus_object_path in batteries.items():
+        batteries_pretty.append(str(battery_name))
+        batteries_dbus_object_paths.append(str(battery_dbus_object_path))
+
     description_string = "Displays a battery tray icon"
     parser = argparse.ArgumentParser(description=description_string)
     parser.add_argument(
@@ -251,8 +257,8 @@ def get_options(batteries):
     parser.add_argument(
         "-b",
         "--battery",
-        choices=batteries.keys(),
-        default=list(batteries.values())[0],
+        choices=batteries_pretty,
+        default=batteries_dbus_object_paths[0],
         help="The battery to monitor"
         )
     args = parser.parse_args()
@@ -262,7 +268,7 @@ def run():
     batteries = get_batteries()
     if batteries:
         options = get_options(batteries)
-        Battery_Tray(options.battery, options.icons, options.update)
+        Battery_Tray(batteries[options.battery], options.icons, options.update)
     else:
         print("No batteries found. Exiting.")
         sys.exit(1)
