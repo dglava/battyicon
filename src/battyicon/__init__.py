@@ -100,25 +100,25 @@ class Battery_Tray(Battery):
         time_to_full_pretty = seconds_to_pretty_string(self.time_to_full)
         time_to_empty_pretty = seconds_to_pretty_string(self.time_to_empty)
         if self.state == "charging" and self.time_to_full:
-            message = "Battery charging. {}% charged.\n{} until charged".format(
+            message = "Battery charging | {}% charged.\n{} until charged".format(
                 self.percentage, time_to_full_pretty
                 )
         elif self.state == "charging" and not self.time_to_full:
-            message = "Battery charging. {}% charged.\nCalculating the time until charged...".format(
+            message = "Battery charging | {}% charged.\nCalculating the time until charged...".format(
                 self.percentage
                 )
         elif self.state == "discharging" and self.time_to_empty:
-            message = "Battery discharding. {}% left.\n{}".format(
+            message = "Battery discharging | {}% remaining.\n{} until empty".format(
                 self.percentage, time_to_empty_pretty
                 )
         elif self.state == "discharging" and not self.time_to_empty:
-            message = "Battery discharding. {}% left.\nCalculating the remaining time...".format(
+            message = "Battery discharding | {}% left.\nCalculating the remaining time...".format(
                 self.percentage
                 )
         elif self.state == "fully-charged":
             message = "Battery fully charged"
         elif self.state == "pending-charge":
-            message = "Power-supply plugged in, not charging.\n{}% charged".format(
+            message = "Power-supply plugged in, not charging\n{}% charged".format(
                 self.percentage
                 )
         self.tray_icon.setToolTip(message)
