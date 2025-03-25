@@ -83,11 +83,13 @@ class Battery_Tray(Battery):
         self.icon_type = icon_type
         # in milliseconds
         self.update_interval = update_interval * 1000
+        self.low_level_notified = False
 
         self.application = QtWidgets.QApplication([])
         icon_name = self.get_icon_name()
         self.create_tray_icon(icon_name)
         self.set_tooltip()
+        self.notifications = Notification()
         self.start_icon_update()
         self.application.exec()
 
@@ -129,6 +131,17 @@ class Battery_Tray(Battery):
         icon = QtGui.QIcon.fromTheme(icon_name)
         self.tray_icon.setIcon(icon)
         self.set_tooltip()
+
+        if self.percentage < 10 and not self.low_level_notified:
+            self.low_level_notified = True
+            self.notifications.show_notification(
+                "battery-caution",
+                "Battery low",
+                "Battery level below 10%. Consider charging it"
+                )
+        # reset notification once charge-level is again above 10%
+        elif self.percentage >= 10 and self.low_level_notified:
+            self.low_level_notified = False
 
     def start_icon_update(self):
         self.timer = QtCore.QTimer()
@@ -190,28 +203,28 @@ class Battery_Tray(Battery):
         self.application.quit()
         print()
 
-#class Notification:
-#    def __init__(self):
-#        session_bus = dbus.SessionBus()
-#        notify_obj = session_bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
-#        self.notify_iface = dbus.Interface(notify_obj, "org.freedesktop.Notifications")
-#
-#        self.id = 0
-#        self.low_notified = False
-#        self.full_notified = False
-#        self.timeout = 5000
-#
-#    def show_notification(self, icon, summary):
-#        self.id = self.notify_iface.Notify(
-#            "battytray",
-#            self.id,
-#            icon,
-#            summary,
-#            "",
-#            [],
-#            {},
-#            self.timeout
-#            )
+class Notification:
+    def __init__(self):
+        session_bus = dbus.SessionBus()
+        notify_obj = session_bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
+        self.notify_iface = dbus.Interface(notify_obj, "org.freedesktop.Notifications")
+
+        self.id = 0
+        self.low_notified = False
+        self.full_notified = False
+        self.timeout = 5000
+
+    def show_notification(self, icon, summary, body):
+        self.id = self.notify_iface.Notify(
+            "battytray",
+            self.id,
+            icon,
+            summary,
+            body,
+            [],
+            {},
+            self.timeout
+            )
 
 def seconds_to_pretty_string(seconds):
     if seconds == 0:
