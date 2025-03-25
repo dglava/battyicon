@@ -83,7 +83,7 @@ class Battery_Tray(Battery):
         self.icon_type = icon_type
         # in milliseconds
         self.update_interval = update_interval * 1000
-        self.low_level_notified = False
+        self.battery_low_level_notified = False
 
         self.application = QtWidgets.QApplication([])
         icon_name = self.get_icon_name()
@@ -114,7 +114,7 @@ class Battery_Tray(Battery):
                 self.percentage, time_to_empty_pretty
                 )
         elif self.state == "discharging" and not self.time_to_empty:
-            message = "Battery discharding | {}% left\nCalculating the remaining time...".format(
+            message = "Battery discharging | {}% left\nCalculating the remaining time...".format(
                 self.percentage
                 )
         elif self.state == "fully-charged":
@@ -131,17 +131,19 @@ class Battery_Tray(Battery):
         icon = QtGui.QIcon.fromTheme(icon_name)
         self.tray_icon.setIcon(icon)
         self.set_tooltip()
+        self.handle_notifications()
 
-        if self.percentage < 10 and not self.low_level_notified:
-            self.low_level_notified = True
+    def handle_notifications(self):
+        if self.percentage < 10 and not self.battery_low_level_notified:
             self.notifications.show_notification(
                 "battery-caution",
                 "Battery low",
                 "Battery level below 10%. Consider charging it"
                 )
-        # reset notification once charge-level is again above 10%
+            self.battery_low_level_notified = True
+        # reset notifications once charge-level is again above 10%
         elif self.percentage >= 10 and self.low_level_notified:
-            self.low_level_notified = False
+            self.battery_low_level_notified = False
 
     def start_icon_update(self):
         self.timer = QtCore.QTimer()
