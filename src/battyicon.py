@@ -233,12 +233,6 @@ def get_batteries():
     return batteries
 
 def get_options(batteries):
-    batteries_pretty = []
-    batteries_dbus_object_paths = []
-    for battery_name, battery_dbus_object_path in batteries.items():
-        batteries_pretty.append(str(battery_name))
-        batteries_dbus_object_paths.append(str(battery_dbus_object_path))
-
     description_string = "Displays a battery tray icon"
     parser = argparse.ArgumentParser(description=description_string)
     parser.add_argument(
@@ -257,8 +251,8 @@ def get_options(batteries):
     parser.add_argument(
         "-b",
         "--battery",
-        choices=batteries_pretty,
-        default=batteries_dbus_object_paths[0],
+        choices=[str(i) for i in batteries.keys()],
+        default=[str(i) for i in batteries.keys()][0],
         help="The battery to monitor"
         )
     args = parser.parse_args()
@@ -268,7 +262,7 @@ def run():
     batteries = get_batteries()
     if batteries:
         options = get_options(batteries)
-        Battery_Tray(options.battery, options.icons, options.update)
+        Battery_Tray(batteries[options.battery], options.icons, options.update)
     else:
         print("No batteries found. Exiting.")
         sys.exit(1)
