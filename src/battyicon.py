@@ -88,6 +88,7 @@ class Battery_Tray(Battery):
         self.application = QtWidgets.QApplication([])
         icon_name = self.get_icon_name()
         self.create_tray_icon(icon_name)
+        self.create_context_menu()
         self.set_tooltip()
         self.notifications = Notification()
         self.start_icon_update()
@@ -97,6 +98,16 @@ class Battery_Tray(Battery):
         icon = QtGui.QIcon.fromTheme(icon_name)
         self.tray_icon = QtWidgets.QSystemTrayIcon(icon)
         self.tray_icon.show()
+
+    def create_context_menu(self):
+        self.context_menu = QtWidgets.QMenu()
+        self.quit_button = QtGui.QAction("Quit")
+        self.quit_button.triggered.connect(self.quit_button_pressed)
+        self.context_menu.addAction(self.quit_button)
+        self.tray_icon.setContextMenu(self.context_menu)
+
+    def quit_button_pressed(self):
+        self.application.quit()
 
     def set_tooltip(self):
         time_to_full_pretty = seconds_to_pretty_string(self.time_to_full)
@@ -142,7 +153,7 @@ class Battery_Tray(Battery):
                 )
             self.battery_low_level_notified = True
         # reset notifications once charge-level is again above 10%
-        elif self.percentage >= 10 and self.low_level_notified:
+        elif self.percentage >= 10 and self.battery_low_level_notified:
             self.battery_low_level_notified = False
 
     def start_icon_update(self):
