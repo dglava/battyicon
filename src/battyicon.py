@@ -24,7 +24,6 @@ import argparse
 import signal
 import sys
 
-BUS = dbus.SystemBus()
 
 class Battery:
     """Gets, updates and holds the battery data.
@@ -38,8 +37,9 @@ class Battery:
     self.percentage
     self.state
     """
-    def __init__(self, battery_path):
+    def __init__(self, system_bus, battery_path):
         self.battery_path = battery_path
+        self.system_bus = system_bus
         self.update_props()
 
     def update_props(self):
@@ -53,13 +53,18 @@ class Battery:
             6: "pending-discharge"
             }
 
-        props_proxy = BUS.get_object("org.freedesktop.UPower", self.battery_path)
+        props_proxy = self.system_bus.get_object("org.freedesktop.UPower", self.battery_path)
         props_interface = dbus.Interface(props_proxy, dbus_interface="org.freedesktop.DBus.Properties")
 
         self.time_to_empty = int(props_interface.Get("org.freedesktop.UPower.Device", "TimeToEmpty"))
         self.time_to_full = int(props_interface.Get("org.freedesktop.UPower.Device", "TimeToFull"))
         self.percentage = int(props_interface.Get("org.freedesktop.UPower.Device", "Percentage"))
         self.state = state_map[props_interface.Get("org.freedesktop.UPower.Device", "State")]
+#        # debug
+#        self.time_to_empty = 0
+#        self.time_to_full = 0
+#        self.percentage = 40
+#        self.state = "pending-charge"
 
 class Battyicon():
     """The GUI part which sits in the system tray.
@@ -82,17 +87,20 @@ class Battyicon():
         "battery-full": 100
         }
 
-    def __init__(self, battery_path, icon_type, update_interval):
+    def __init__(self):
         signal.signal(signal.SIGINT, self.signal_handler)
 
-        self.battery = Battery(battery_path)
+        self.system_bus = dbus.SystemBus()
         self.notifications = Notification()
-
-        self.icon_type = icon_type
-        # in milliseconds
-        self.update_interval = update_interval * 1000
         self.battery_low_level_notified = False
 
+    def run(self):
+        self.batteries = self.get_batteries()
+        self.options = self.get_options(self.batteries)
+        self.battery = Battery(
+            self.system_bus,
+            self.batteries[self.options.battery]
+            )
         self.application = QtWidgets.QApplication([])
         self.create_tray_icon()
         self.create_context_menu()
@@ -100,11 +108,61 @@ class Battyicon():
         self.start_icon_update()
         self.application.exec()
 
+    def get_batteries(self):
+        batteries = {}
+        upower_proxy = self.system_bus.get_object("org.freedesktop.UPower", "/org/freedesktop/UPower")
+        devices = upower_proxy.EnumerateDevices(dbus_interface="org.freedesktop.UPower")
+        for device in devices:
+            device_proxy = self.system_bus.get_object("org.freedesktop.UPower", device)
+            device_interface = dbus.Interface(device_proxy, "org.freedesktop.DBus.Properties")
+            device_props = device_interface.GetAll("org.freedesktop.UPower.Device")
+            if device_props["Type"] == 2 and device_props["PowerSupply"]:
+                batteries[device_props["NativePath"]] = device
+        if not batteries:
+            print("No batteries found. Exiting")
+            sys.exit(1)
+        return batteries
+
+    def get_options(self, batteries):
+        description_string = "Displays a battery tray icon"
+        parser = argparse.ArgumentParser(description=description_string)
+        parser.add_argument(
+            "-i",
+            "--icons",
+            choices=["standard", "symbolic"],
+            default="standard",
+            help="icon type to use"
+            )
+        parser.add_argument(
+            "-u",
+            "--update",
+            type=int,
+            default=2,
+            metavar="SECONDS",
+            help="update interval (seconds) for the tray icon. Default: %(default)s"
+            )
+        parser.add_argument(
+            "-b",
+            "--battery",
+            choices=[str(i) for i in batteries.keys()],
+            default=[str(i) for i in batteries.keys()][0],
+            help="The battery to monitor"
+            )
+        return parser.parse_args()
+
     def create_tray_icon(self):
-        icon_name = self.get_icon_name()
+        icon_name = self.get_icon_name(self.battery.percentage, self.battery.state)
         icon = QtGui.QIcon.fromTheme(icon_name)
         self.tray_icon = QtWidgets.QSystemTrayIcon(icon)
+        self.set_tooltip()
         self.tray_icon.show()
+
+    def update_icon(self):
+        self.battery.update_props()
+        icon_name = self.get_icon_name(self.battery.percentage, self.battery.state)
+        icon = QtGui.QIcon.fromTheme(icon_name)
+        self.tray_icon.setIcon(icon)
+        self.handle_notifications()
 
     def create_context_menu(self):
         self.context_menu = QtWidgets.QMenu()
@@ -143,13 +201,6 @@ class Battyicon():
                 )
         self.tray_icon.setToolTip(message)
 
-    def update_icon(self):
-        self.battery.update_props()
-        icon_name = self.get_icon_name()
-        icon = QtGui.QIcon.fromTheme(icon_name)
-        self.tray_icon.setIcon(icon)
-        self.set_tooltip()
-        self.handle_notifications()
 
     def handle_notifications(self):
         if self.battery.percentage < 10 and not self.battery_low_level_notified:
@@ -166,19 +217,21 @@ class Battyicon():
     def start_icon_update(self):
         self.timer = QtCore.QTimer()
         self.timer.timeout.connect(self.update_icon)
-        self.timer.start(self.update_interval)
+        # in milliseconds
+        update_interval = self.options.update * 1000
+        self.timer.start(update_interval)
 
-    def get_icon_name(self):
+    def get_icon_name(self, load_percentage, state):
         """Returns an icon name according to the battery's state.
 
         It goes through the mapping dict until it finds the appropriate
         icon name and optionally appends the -charging and -symbolic suffixes.
         """
         for icon_name, threshold in Battyicon.icon_name_threshold_mapping.items():
-            if self.battery.percentage <= threshold:
-                if self.battery.state in ("charging", "pending-charge"):
+            if load_percentage <= threshold:
+                if state in ("charging", "pending-charge"):
                     icon_name += "-charging"
-                if self.icon_type == "symbolic":
+                if self.options.icons == "symbolic":
                     icon_name += "-symbolic"
                 return icon_name
 
@@ -216,54 +269,6 @@ def seconds_to_pretty_string(seconds):
     minutes = (seconds % 3600) // 60
     return "{:0>2}:{:0>2}".format(hours, minutes)
 
-def get_batteries():
-    batteries = {}
-    upower_proxy = BUS.get_object("org.freedesktop.UPower", "/org/freedesktop/UPower")
-    devices = upower_proxy.EnumerateDevices(dbus_interface="org.freedesktop.UPower")
-    for device in devices:
-        device_proxy = BUS.get_object("org.freedesktop.UPower", device)
-        device_interface = dbus.Interface(device_proxy, "org.freedesktop.DBus.Properties")
-        device_props = device_interface.GetAll("org.freedesktop.UPower.Device")
-        if device_props["Type"] == 2 and device_props["PowerSupply"]:
-            batteries[device_props["NativePath"]] = device
-    return batteries
-
-def get_options(batteries):
-    description_string = "Displays a battery tray icon"
-    parser = argparse.ArgumentParser(description=description_string)
-    parser.add_argument(
-        "-i",
-        "--icons",
-        choices=["standard", "symbolic"],
-        default="standard",
-        help="icon type to use"
-        )
-    parser.add_argument(
-        "-u",
-        "--update",
-        type=int,
-        default=2,
-        metavar="SECONDS",
-        help="update interval (seconds) for the tray icon. Default: %(default)s"
-        )
-    parser.add_argument(
-        "-b",
-        "--battery",
-        choices=[str(i) for i in batteries.keys()],
-        default=[str(i) for i in batteries.keys()][0],
-        help="The battery to monitor"
-        )
-    args = parser.parse_args()
-    return args
-
-def run():
-    batteries = get_batteries()
-    if not batteries:
-        print("No batteries found. Exiting.")
-        sys.exit(1)
-
-    options = get_options(batteries)
-    app = Battyicon(batteries[options.battery], options.icons, options.update)
-
 if __name__ == "__main__":
-    run()
+    app = Battyicon()
+    app.run()
