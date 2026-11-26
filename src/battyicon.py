@@ -76,10 +76,10 @@ class Battyicon():
     application_name = "Battyicon"
 
     def __init__(self, battery_path, icon_type, update_interval):
+        signal.signal(signal.SIGINT, self.signal_handler)
 
         self.battery = Battery(battery_path)
-
-        signal.signal(signal.SIGINT, self.signal_handler)
+        self.notifications = Notification()
 
         self.icon_type = icon_type
         # in milliseconds
@@ -87,15 +87,14 @@ class Battyicon():
         self.battery_low_level_notified = False
 
         self.application = QtWidgets.QApplication([])
-        icon_name = self.get_icon_name()
-        self.create_tray_icon(icon_name)
+        self.create_tray_icon()
         self.create_context_menu()
         self.set_tooltip()
-        self.notifications = Notification()
         self.start_icon_update()
         self.application.exec()
 
-    def create_tray_icon(self, icon_name):
+    def create_tray_icon(self):
+        icon_name = self.get_icon_name()
         icon = QtGui.QIcon.fromTheme(icon_name)
         self.tray_icon = QtWidgets.QSystemTrayIcon(icon)
         self.tray_icon.show()
