@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 
-# battytray
-# Copyright (C) 2024 Dino Duratović <dinomol at mail dot com>
+# battyicon
+# Copyright (C) 2024-2026 Dino Duratović <dinomol at mail dot com>
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -61,7 +61,7 @@ class Battery:
         self.percentage = int(props_interface.Get("org.freedesktop.UPower.Device", "Percentage"))
         self.state = state_map[props_interface.Get("org.freedesktop.UPower.Device", "State")]
 
-class BatteryTray():
+class Battyicon():
     """The GUI part which sits in the system tray.
 
     It creates an instance of Battery(), updating and holding its data.
@@ -230,7 +230,7 @@ class Notification:
 
     def show_notification(self, icon, summary, body):
         self.id = self.notify_iface.Notify(
-            "battytray",
+            Battyicon.application_name,
             self.id,
             icon,
             summary,
@@ -289,7 +289,7 @@ def run():
     batteries = get_batteries()
     if batteries:
         options = get_options(batteries)
-        BatteryTray(batteries[options.battery], options.icons, options.update)
+        Battyicon(batteries[options.battery], options.icons, options.update)
     else:
         print("No batteries found. Exiting.")
         sys.exit(1)
