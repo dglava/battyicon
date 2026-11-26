@@ -277,7 +277,10 @@ def seconds_to_pretty_string(seconds):
     minutes = (seconds % 3600) // 60
     return "{:0>2}:{:0>2}".format(hours, minutes)
 
-if __name__ == "__main__":
+def run():
     DBusGMainLoop(set_as_default=True)
     app = Battyicon()
     app.run()
+
+if __name__ == "__main__":
+    run()
