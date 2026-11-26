@@ -287,12 +287,12 @@ def get_options(batteries):
 
 def run():
     batteries = get_batteries()
-    if batteries:
-        options = get_options(batteries)
-        Battyicon(batteries[options.battery], options.icons, options.update)
-    else:
+    if not batteries:
         print("No batteries found. Exiting.")
         sys.exit(1)
+
+    options = get_options(batteries)
+    app = Battyicon(batteries[options.battery], options.icons, options.update)
 
 if __name__ == "__main__":
     run()
