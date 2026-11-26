@@ -171,6 +171,7 @@ class Battyicon():
         icon_name = self.get_icon_name(self.battery.percentage, self.battery.state)
         icon = QtGui.QIcon.fromTheme(icon_name)
         self.tray_icon.setIcon(icon)
+        self.set_tooltip()
         self.handle_notifications()
 
     def create_context_menu(self):
