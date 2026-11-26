@@ -61,11 +61,11 @@ class Battery:
         self.percentage = int(props_interface.Get("org.freedesktop.UPower.Device", "Percentage"))
         self.state = state_map[props_interface.Get("org.freedesktop.UPower.Device", "State")]
 
-class Battery_Tray(Battery):
+class BatteryTray():
     """The GUI part which sits in the system tray.
 
-    It inherits the Battery() class, which enables it access to the
-    battery data. It then creates a Qt system tray widget, modifies
+    It creates an instance of Battery(), updating and holding its data.
+    It then creates a Qt system tray widget, modifies
     it according to the battery data and displays a tooltip with additional
     info.
     It takes an UPower exposed Dbus name for the battery, an icon
@@ -76,7 +76,8 @@ class Battery_Tray(Battery):
     application_name = "Battyicon"
 
     def __init__(self, battery_path, icon_type, update_interval):
-        super().__init__(battery_path)
+
+        self.battery = Battery(battery_path)
 
         signal.signal(signal.SIGINT, self.signal_handler)
 
@@ -110,34 +111,34 @@ class Battery_Tray(Battery):
         self.application.quit()
 
     def set_tooltip(self):
-        time_to_full_pretty = seconds_to_pretty_string(self.time_to_full)
-        time_to_empty_pretty = seconds_to_pretty_string(self.time_to_empty)
-        if self.state == "charging" and self.time_to_full:
+        time_to_full_pretty = seconds_to_pretty_string(self.battery.time_to_full)
+        time_to_empty_pretty = seconds_to_pretty_string(self.battery.time_to_empty)
+        if self.battery.state == "charging" and self.battery.time_to_full:
             message = "Battery charging | {}% charged\n{} until charged".format(
-                self.percentage, time_to_full_pretty
+                self.battery.percentage, time_to_full_pretty
                 )
-        elif self.state == "charging" and not self.time_to_full:
+        elif self.battery.state == "charging" and not self.battery.time_to_full:
             message = "Battery charging | {}% charged\nCalculating the time until charged...".format(
-                self.percentage
+                self.battery.percentage
                 )
-        elif self.state == "discharging" and self.time_to_empty:
+        elif self.battery.state == "discharging" and self.battery.time_to_empty:
             message = "Battery discharging | {}% remaining\n{} until empty".format(
-                self.percentage, time_to_empty_pretty
+                self.battery.percentage, time_to_empty_pretty
                 )
-        elif self.state == "discharging" and not self.time_to_empty:
+        elif self.battery.state == "discharging" and not self.battery.time_to_empty:
             message = "Battery discharging | {}% left\nCalculating the remaining time...".format(
-                self.percentage
+                self.battery.percentage
                 )
-        elif self.state == "fully-charged":
+        elif self.battery.state == "fully-charged":
             message = "Battery fully charged"
-        elif self.state == "pending-charge":
+        elif self.battery.state == "pending-charge":
             message = "Power-supply plugged in, not charging\n{}% charged".format(
-                self.percentage
+                self.battery.percentage
                 )
         self.tray_icon.setToolTip(message)
 
     def update_icon(self):
-        self.update_props()
+        self.battery.update_props()
         icon_name = self.get_icon_name()
         icon = QtGui.QIcon.fromTheme(icon_name)
         self.tray_icon.setIcon(icon)
@@ -145,7 +146,7 @@ class Battery_Tray(Battery):
         self.handle_notifications()
 
     def handle_notifications(self):
-        if self.percentage < 10 and not self.battery_low_level_notified:
+        if self.battery.percentage < 10 and not self.battery_low_level_notified:
             self.notifications.show_notification(
                 "battery-caution",
                 "Battery low",
@@ -153,7 +154,7 @@ class Battery_Tray(Battery):
                 )
             self.battery_low_level_notified = True
         # reset notifications once charge-level is again above 10%
-        elif self.percentage >= 10 and self.battery_low_level_notified:
+        elif self.battery.percentage >= 10 and self.battery_low_level_notified:
             self.battery_low_level_notified = False
 
     def start_icon_update(self):
@@ -198,17 +199,17 @@ class Battery_Tray(Battery):
                 (81, 100): "battery-level-100-charging-symbolic"
                 }
             }
-        if self.icon_type == "standard" and self.state != "charging":
+        if self.icon_type == "standard" and self.battery.state != "charging":
             icon_set = standard_icons["normal"]
-        elif self.icon_type == "standard" and self.state == "charging":
+        elif self.icon_type == "standard" and self.battery.state == "charging":
             icon_set = standard_icons["charging"]
-        elif self.icon_type == "symbolic" and self.state != "charging":
+        elif self.icon_type == "symbolic" and self.battery.state != "charging":
             icon_set = symbolic_icons["normal"]
-        elif self.icon_type == "symbolic" and self.state == "charging":
+        elif self.icon_type == "symbolic" and self.battery.state == "charging":
             icon_set = symbolic_icons["charging"]
 
         for (start, end), icon_name in icon_set.items():
-            if start <= self.percentage <= end:
+            if start <= self.battery.percentage <= end:
                 icon = icon_name
         return icon
 
@@ -288,7 +289,7 @@ def run():
     batteries = get_batteries()
     if batteries:
         options = get_options(batteries)
-        Battery_Tray(batteries[options.battery], options.icons, options.update)
+        BatteryTray(batteries[options.battery], options.icons, options.update)
     else:
         print("No batteries found. Exiting.")
         sys.exit(1)
