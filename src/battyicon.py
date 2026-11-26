@@ -17,6 +17,7 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import dbus
+from dbus.mainloop.glib import DBusGMainLoop
 from PyQt6 import QtWidgets
 from PyQt6 import QtGui
 from PyQt6 import QtCore
@@ -24,12 +25,14 @@ import argparse
 import signal
 import sys
 
-
 class Battery:
     """Gets, updates and holds the battery data.
 
-    Constructed with a battery object path (gotten from UPower), it
-    gets the required properties and exposes them as instance attributes.
+    An existing Dbus system bus must be passed to the constructor to get
+    reused.
+    A callback must be passed, which will get called every time relevant
+    Dbus battery properties change. This enable an event based monitoring
+    in comparison to the timed polling monitoring it used before.
 
     Attributes:
     self.time_to_empty
@@ -37,33 +40,49 @@ class Battery:
     self.percentage
     self.state
     """
-    def __init__(self, system_bus, battery_path):
+    state_map = {
+        0: "unknown",
+        1: "charging",
+        2: "discharging",
+        3: "empty",
+        4: "fully-charged",
+        5: "pending-charge",
+        6: "pending-discharge"
+        }
+
+    def __init__(self, system_bus, battery_path, callback):
         self.battery_path = battery_path
         self.system_bus = system_bus
+        self.on_properties_changed_callback = callback
+
+        self.system_bus.add_signal_receiver(
+            self.on_properties_changed,
+            "PropertiesChanged",
+            dbus_interface="org.freedesktop.DBus.Properties",
+            bus_name="org.freedesktop.UPower",
+            path=self.battery_path
+            )
+
         self.update_props()
 
-    def update_props(self):
-        state_map = {
-            0: "unknown",
-            1: "charging",
-            2: "discharging",
-            3: "empty",
-            4: "fully-charged",
-            5: "pending-charge",
-            6: "pending-discharge"
-            }
+    def on_properties_changed(self, interface, changed, invalidated):
+        for i in changed:
+            if i in ["State", "Percentage", "TimeToFull", "TimeToEmpty"]:
+                self.update_props()
+                self.on_properties_changed_callback()
 
+    def update_props(self):
         props_proxy = self.system_bus.get_object("org.freedesktop.UPower", self.battery_path)
         props_interface = dbus.Interface(props_proxy, dbus_interface="org.freedesktop.DBus.Properties")
 
         self.time_to_empty = int(props_interface.Get("org.freedesktop.UPower.Device", "TimeToEmpty"))
         self.time_to_full = int(props_interface.Get("org.freedesktop.UPower.Device", "TimeToFull"))
         self.percentage = int(props_interface.Get("org.freedesktop.UPower.Device", "Percentage"))
-        self.state = state_map[props_interface.Get("org.freedesktop.UPower.Device", "State")]
+        self.state = Battery.state_map[props_interface.Get("org.freedesktop.UPower.Device", "State")]
 #        # debug
-#        self.time_to_empty = 0
+#        self.time_to_empty = 3600
 #        self.time_to_full = 0
-#        self.percentage = 40
+#        self.percentage = 4
 #        self.state = "pending-charge"
 
 class Battyicon():
@@ -76,7 +95,6 @@ class Battyicon():
     It takes an UPower exposed Dbus name for the battery, an icon
     type and update interval as arguments, all of which are passed
     through via command line arguments.
-
     """
     application_name = "Battyicon"
     icon_name_threshold_mapping = {
@@ -99,13 +117,13 @@ class Battyicon():
         self.options = self.get_options(self.batteries)
         self.battery = Battery(
             self.system_bus,
-            self.batteries[self.options.battery]
+            self.batteries[self.options.battery],
+            self.update_icon
             )
         self.application = QtWidgets.QApplication([])
         self.create_tray_icon()
         self.create_context_menu()
         self.set_tooltip()
-        self.start_icon_update()
         self.application.exec()
 
     def get_batteries(self):
@@ -134,14 +152,6 @@ class Battyicon():
             help="icon type to use"
             )
         parser.add_argument(
-            "-u",
-            "--update",
-            type=int,
-            default=2,
-            metavar="SECONDS",
-            help="update interval (seconds) for the tray icon. Default: %(default)s"
-            )
-        parser.add_argument(
             "-b",
             "--battery",
             choices=[str(i) for i in batteries.keys()],
@@ -158,7 +168,6 @@ class Battyicon():
         self.tray_icon.show()
 
     def update_icon(self):
-        self.battery.update_props()
         icon_name = self.get_icon_name(self.battery.percentage, self.battery.state)
         icon = QtGui.QIcon.fromTheme(icon_name)
         self.tray_icon.setIcon(icon)
@@ -201,7 +210,6 @@ class Battyicon():
                 )
         self.tray_icon.setToolTip(message)
 
-
     def handle_notifications(self):
         if self.battery.percentage < 10 and not self.battery_low_level_notified:
             self.notifications.show_notification(
@@ -213,13 +221,6 @@ class Battyicon():
         # reset notifications once charge-level is again above 10%
         elif self.battery.percentage >= 10 and self.battery_low_level_notified:
             self.battery_low_level_notified = False
-
-    def start_icon_update(self):
-        self.timer = QtCore.QTimer()
-        self.timer.timeout.connect(self.update_icon)
-        # in milliseconds
-        update_interval = self.options.update * 1000
-        self.timer.start(update_interval)
 
     def get_icon_name(self, load_percentage, state):
         """Returns an icon name according to the battery's state.
@@ -270,5 +271,6 @@ def seconds_to_pretty_string(seconds):
     return "{:0>2}:{:0>2}".format(hours, minutes)
 
 if __name__ == "__main__":
+    DBusGMainLoop(set_as_default=True)
     app = Battyicon()
     app.run()
