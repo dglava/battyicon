@@ -267,13 +267,15 @@ def get_options(batteries):
         "--icons",
         choices=["standard", "symbolic"],
         default="standard",
-        help="Icon type to use"
+        help="icon type to use"
         )
     parser.add_argument(
         "-u",
         "--update",
+        type=int,
         default=2,
-        help="Update interval for the tray icon. Default: 2s"
+        metavar="SECONDS",
+        help="update interval (seconds) for the tray icon. Default: %(default)s"
         )
     parser.add_argument(
         "-b",
