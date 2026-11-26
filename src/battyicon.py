@@ -74,6 +74,13 @@ class Battyicon():
 
     """
     application_name = "Battyicon"
+    icon_name_threshold_mapping = {
+        "battery-empty": 0,
+        "battery-caution": 5,
+        "battery-low": 40,
+        "battery-good": 80,
+        "battery-full": 100
+        }
 
     def __init__(self, battery_path, icon_type, update_interval):
         signal.signal(signal.SIGINT, self.signal_handler)
@@ -162,55 +169,18 @@ class Battyicon():
         self.timer.start(self.update_interval)
 
     def get_icon_name(self):
-        standard_icons = {
-            "normal": {
-                (0, 5): "gpm-battery-000",
-                (6, 20): "gpm-battery-020",
-                (21, 40): "gpm-battery-040",
-                (41, 60): "gpm-battery-060",
-                (61, 80): "gpm-battery-080",
-                (81, 100): "gpm-battery-100"
-                },
-            "charging": {
-                (0, 5): "gpm-battery-000-charging",
-                (6, 20): "gpm-battery-020-charging",
-                (21, 40): "gpm-battery-040-charging",
-                (41, 60): "gpm-battery-060-charging",
-                (61, 80): "gpm-battery-080-charging",
-                (81, 100): "gpm-battery-100-charging"
-                }
-            }
-        symbolic_icons = {
-            "normal": {
-                (0, 5): "battery-level-0-symbolic",
-                (6, 20): "battery-level-20-symbolic",
-                (21, 40): "battery-level-40-symbolic",
-                (41, 60): "battery-level-60-symbolic",
-                (61, 80): "battery-level-80-symbolic",
-                (81, 100): "battery-level-100-symbolic"
-                },
-            "charging": {
-                (0, 5): "battery-level-0-charging-symbolic",
-                (6, 20): "battery-level-20-charging-symbolic",
-                (21, 40): "battery-level-40-charging-symbolic",
-                (41, 60): "battery-level-60-charging-symbolic",
-                (61, 80): "battery-level-80-charging-symbolic",
-                (81, 100): "battery-level-100-charging-symbolic"
-                }
-            }
-        if self.icon_type == "standard" and self.battery.state != "charging":
-            icon_set = standard_icons["normal"]
-        elif self.icon_type == "standard" and self.battery.state == "charging":
-            icon_set = standard_icons["charging"]
-        elif self.icon_type == "symbolic" and self.battery.state != "charging":
-            icon_set = symbolic_icons["normal"]
-        elif self.icon_type == "symbolic" and self.battery.state == "charging":
-            icon_set = symbolic_icons["charging"]
+        """Returns an icon name according to the battery's state.
 
-        for (start, end), icon_name in icon_set.items():
-            if start <= self.battery.percentage <= end:
-                icon = icon_name
-        return icon
+        It goes through the mapping dict until it finds the appropriate
+        icon name and optionally appends the -charging and -symbolic suffixes.
+        """
+        for icon_name, threshold in Battyicon.icon_name_threshold_mapping.items():
+            if self.battery.percentage <= threshold:
+                if self.battery.state in ("charging", "pending-charge"):
+                    icon_name += "-charging"
+                if self.icon_type == "symbolic":
+                    icon_name += "-symbolic"
+                return icon_name
 
     def signal_handler(self, signum, frame):
         self.application.quit()
