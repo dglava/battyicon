@@ -16,3 +16,4 @@ didn't work with Wayland.
 * Python
 * PyQt6
 * Python-Dbus
+* UPower
