@@ -62,7 +62,6 @@ class Battery:
             bus_name="org.freedesktop.UPower",
             path=self.battery_path
             )
-
         self.update_props()
 
     def on_properties_changed(self, interface, changed, invalidated):
@@ -82,8 +81,8 @@ class Battery:
 #        # debug
 #        self.time_to_empty = 3600
 #        self.time_to_full = 0
-#        self.percentage = 4
-#        self.state = "pending-charge"
+#        self.percentage = 89
+#        self.state = "discharging"
 
 class Battyicon():
     """The GUI part which sits in the system tray.
@@ -99,9 +98,16 @@ class Battyicon():
     application_name = "Battyicon"
     icon_name_threshold_mapping = {
         "battery-empty": 0,
-        "battery-caution": 5,
-        "battery-low": 40,
-        "battery-good": 80,
+        "battery-level-10": 10,
+        "battery-level-20": 20,
+        "battery-level-30": 30,
+        "battery-level-40": 40,
+        "battery-level-50": 50,
+        "battery-level-60": 60,
+        "battery-level-70": 70,
+        "battery-level-80": 80,
+        "battery-level-90": 90,
+        "battery-level-100": 99,
         "battery-full": 100
         }
 
